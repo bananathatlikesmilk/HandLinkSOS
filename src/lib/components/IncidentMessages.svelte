@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount, tick } from 'svelte';
-	import { MessageCircle } from '@lucide/svelte';
+	import { ImagePlus, MessageCircle, Video } from '@lucide/svelte';
 	import { resolve } from '$app/paths';
 	import { apiRequest } from '#lib/client/request.ts';
 	import {
@@ -233,18 +233,26 @@
 					placeholder={caller ? 'Tell dispatch what is happening…' : 'Reply to the caller…'}
 				></textarea></label
 			>
-			<label
-				>Photo or video<input
-					bind:this={input}
-					type="file"
-					accept="image/jpeg,image/png,image/webp,video/mp4,video/webm"
-					onchange={selectFile}
-					disabled={sending}
-				/></label
-			>
-			<p class="message-help">
-				Photo: 10 MB max. Video: 25 MB max. Private to this case; 100 MB total per case.
-			</p>
+			<div class="media-picker">
+				<label>
+					<span class="media-title">
+						<ImagePlus size={24} aria-hidden="true" />
+						<Video size={24} aria-hidden="true" />
+						Photo or video
+					</span>
+					<input
+						bind:this={input}
+						type="file"
+						accept="image/jpeg,image/png,image/webp,video/mp4,video/webm"
+						onchange={selectFile}
+						disabled={sending}
+					/>
+				</label>
+				<p class="media-instruction">Choose a file, then tap Send message.</p>
+				<p class="message-help">
+					Photo: 10 MB max. Video: 25 MB max. Private to this case; 100 MB total per case.
+				</p>
+			</div>
 			<button class="btn btn-primary" disabled={sending || !canSend || (!text.trim() && !file)}
 				>{sending ? (file ? 'Uploading...' : 'Sending...') : 'Send message'}</button
 			>
@@ -324,6 +332,55 @@
 	}
 	input {
 		max-width: 100%;
+	}
+	.media-picker {
+		min-width: 0;
+		padding: 1rem;
+		border: 2px solid var(--app-accent);
+		border-radius: 12px;
+		background: var(--app-surface-alt);
+	}
+	.media-title {
+		display: flex;
+		align-items: center;
+		gap: 0.5rem;
+		font-size: 1rem;
+		font-weight: 700;
+	}
+	.media-title :global(svg) {
+		flex-shrink: 0;
+		color: var(--app-accent);
+	}
+	.media-picker input {
+		width: 100%;
+		min-height: 48px;
+		margin-top: 0.5rem;
+		font: inherit;
+		color: var(--app-text);
+	}
+	.media-picker input::file-selector-button {
+		min-height: 48px;
+		margin-right: 0.65rem;
+		padding: 0.65rem 1rem;
+		border: 0;
+		border-radius: 8px;
+		background: var(--app-accent);
+		color: var(--app-accent-text);
+		font: inherit;
+		font-weight: 700;
+		cursor: pointer;
+	}
+	.media-picker input:focus-visible {
+		outline: 2px solid var(--app-accent);
+		outline-offset: 4px;
+		border-radius: 8px;
+	}
+	.media-picker input:disabled {
+		opacity: 0.6;
+	}
+	.media-instruction {
+		margin-top: 0.65rem;
+		font-size: 0.9rem;
 	}
 	.message-attachment summary {
 		cursor: pointer;
