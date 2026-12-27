@@ -72,6 +72,10 @@ function staffIncidentLocation(row: typeof incident.$inferSelect) {
 const dispatcher = alias(user, 'handling_dispatcher');
 const suggestedLgu = alias(lgu, 'suggested_lgu');
 const summaryColumns = {
+	callerMessageCount:
+		sql<number>`(select count(*) from incident_message where incident_message.incident_id = ${incident.id} and incident_message.sender_kind = 'caller')`.mapWith(
+			Number
+		),
 	provincialWorkflow: sql<boolean>`coalesce(${routingLguId} = ${PROVINCIAL_LGU_ID}, 0)`.mapWith(
 		Boolean
 	),

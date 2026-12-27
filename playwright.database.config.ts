@@ -15,6 +15,7 @@ export default defineConfig({
 		'tests/accounts.api.ts',
 		'tests/staff-profile.frontend.ts',
 		'tests/incidents.api.ts',
+		'tests/incident-messages.api.ts',
 		'tests/unclaimed.api.ts',
 		'tests/stranger.api.ts',
 		'tests/incident-location.api.ts',
@@ -37,6 +38,7 @@ export default defineConfig({
 		url: origin,
 		timeout: 120000,
 		env: {
+			BODY_SIZE_LIMIT: '16M',
 			HANDLINK_TEST_DB: process.env.HANDLINK_TEST_DB,
 			DATABASE_URL: process.env.HANDLINK_TEST_DB,
 			// Tests must never use the developer's real SMTP account.

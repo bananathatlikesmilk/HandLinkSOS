@@ -7,6 +7,7 @@
 	import { phoneDialerHref, SOS_PHONE_PATTERN } from '#lib/emergency-phone.ts';
 	import { apiRequest } from '#lib/client/request.ts';
 	import type { PageProps } from './$types';
+	import IncidentMessages from '#lib/components/IncidentMessages.svelte';
 	let { data }: PageProps = $props();
 	let phoneNumber = $state(untrack(() => data.phoneNumber));
 	let native = $state(false);
@@ -98,19 +99,13 @@
 	</div>
 	{#if data.incident}
 		<h1 class="user-title">SOS sent</h1>
-		<p class="user-copy mt-4">SOS for {data.incident.personName} was saved for dispatchers.</p>
-		{#if data.incident.isStranger}<p class="user-copy mt-3">
-				For an unregistered person. Tell the dispatcher what happened and confirm their location.
-			</p>{/if}
-		<p class="user-copy mt-3">Incident reference: {data.incident.reference}</p>
-		<p class="user-copy mt-3">Status: {data.incident.status}</p>
-		<p class="user-copy mt-3">LGU: {data.incident.lguName ?? 'Awaiting central routing review'}</p>
+		<p class="user-copy mt-3">For {data.incident.personName} · {data.incident.reference}</p>
+		<p class="user-copy mt-3">Tap Call—or message dispatch below if you can't speak.</p>
 	{:else}
 		<h1 class="user-title">Call through your phone</h1>
 	{/if}
-	<p class="user-copy mt-4">SOS shares information. Phone calls use a separate system.</p>
 	<p class="user-copy mt-4">
-		Open the dialer with {phoneNumber} ready. You must tap Call. HandLink never calls automatically.
+		Dial {phoneNumber}. You must tap Call; HandLink never calls automatically.
 	</p>
 	{#if native}
 		<button class="btn mt-6 w-full btn-primary" disabled={opening} onclick={openDialer}>
@@ -134,6 +129,10 @@
 	{/if}
 	{#if error}<p class="user-error mt-4" role="alert">{error}</p>{/if}
 	{#if notice}<p class="user-copy mt-4" role="status">{notice}</p>{/if}
+	{#if data.incident}{#key data.incident.id}<IncidentMessages
+				incidentId={data.incident.id}
+				caller
+			/>{/key}{/if}
 	<a class="btn mt-8 w-full btn-outline" href={resolve('/user/dashboard')}>Back to dashboard</a>
 </div>
 

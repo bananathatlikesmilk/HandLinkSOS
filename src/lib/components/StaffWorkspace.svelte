@@ -1,4 +1,5 @@
 <script lang="ts">
+	import IncidentMessages from './IncidentMessages.svelte';
 	/* eslint svelte/no-navigation-without-resolve: "off" -- beforeNavigate supplies a destination already resolved by SvelteKit. */
 	import { onMount } from 'svelte';
 	import IncidentCancellationReview from './IncidentCancellationReview.svelte';
@@ -468,7 +469,11 @@
 							></span
 						>
 						<span class="row-footer"
-							><span class="incident-status" class:resolved={incident.status === 'Resolved'}
+							>{#if incident.callerMessageCount}<span class="badge badge-info"
+									>{incident.callerMessageCount} caller message{incident.callerMessageCount === 1
+										? ''
+										: 's'}</span
+								>{/if}<span class="incident-status" class:resolved={incident.status === 'Resolved'}
 								>{incidentStatusLabel(incident)}</span
 							><span>{date(incident.startedAt)}</span>{#if incident.cancellationPending}<span
 									class="badge badge-sm badge-warning">Cancellation requested</span
@@ -527,6 +532,9 @@
 						</p>
 					</div>
 				</header>
+				{#if canHandleSelected && (!selected.incident.dispatcherUserId || ownIncident)}
+					{#key selected.incident.id}<IncidentMessages incidentId={selected.incident.id} />{/key}
+				{/if}
 				{#if selected.incident.isForSomeoneElse}
 					<div class="my-4 alert" aria-label="SOS for someone else">
 						<p>

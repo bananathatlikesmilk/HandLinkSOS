@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { resolve } from '$app/paths';
 	import { incidentStatusLabel, type IncidentSummary } from '#lib/incidents.ts';
 	let { incidents }: { incidents: IncidentSummary[] } = $props();
 	function displayTime(value: string) {
@@ -23,6 +24,11 @@
 						: 'SOS for me'}
 			</p>
 			<p class="reference">Incident reference: {incident.reference}</p>
+			<a
+				class="btn mt-2 btn-outline"
+				href={resolve(`/user/call?incident=${encodeURIComponent(incident.id)}#incident-messages`)}
+				>View messages</a
+			>
 			<p class="user-copy">
 				Sent: <time datetime={incident.startedAt}>{displayTime(incident.startedAt)}</time>
 			</p>

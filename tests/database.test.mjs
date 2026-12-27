@@ -39,6 +39,66 @@ function seed(client) {
 			.run(id, owner, 'First', 'Last', '2000-01-01', 'Female', '+639171234567', Date.now());
 }
 
+test('incident message migration preserves cases and adds private append-only media constraints', () => {
+	const client = new Database(':memory:');
+	client.pragma('foreign_keys=ON');
+	try {
+		const migrations = readMigrationFiles({ migrationsFolder: './drizzle' });
+		for (const migration of migrations.slice(0, 23))
+			for (const statement of migration.sql) client.exec(statement);
+		seed(client);
+		client.exec(
+			"INSERT INTO incident (id,person_profile_id,caller_user_id,caller_name,latitude,longitude,idempotency_key) VALUES ('case','profile-owner','owner','Synthetic caller',14,121,'existing'); INSERT INTO incident_event (id,incident_id,actor_user_id,type,notes) VALUES ('note','case','owner','note','Synthetic note');"
+		);
+		const cases = client.prepare('SELECT * FROM incident').all();
+		const notes = client.prepare('SELECT * FROM incident_event').all();
+		const apply = () => {
+			for (const statement of migrations[23].sql) client.exec(statement);
+		};
+		assert.throws(
+			client.transaction(() => {
+				apply();
+				throw new Error('isolated message rollback');
+			}),
+			/isolated message rollback/
+		);
+		assert.equal(
+			client.prepare("SELECT count(*) n FROM sqlite_master WHERE name='incident_message'").get().n,
+			0
+		);
+		apply();
+		assert.deepEqual(client.prepare('SELECT * FROM incident').all(), cases);
+		assert.deepEqual(client.prepare('SELECT * FROM incident_event').all(), notes);
+		client.exec(
+			"INSERT INTO incident_message (id,incident_id,sender_user_id,sender_kind,sender_name,text) VALUES ('message','case','owner','caller','Synthetic caller','Need help');"
+		);
+		assert.throws(
+			() =>
+				client.exec(
+					"INSERT INTO incident_message (id,incident_id,sender_user_id,sender_kind,sender_name,text) VALUES ('message','case','owner','caller','Synthetic caller','Duplicate');"
+				),
+			/UNIQUE/
+		);
+		assert.throws(
+			() =>
+				client.exec(
+					"INSERT INTO incident_message (id,incident_id,sender_user_id,sender_kind,sender_name,text) VALUES ('empty','case','owner','caller','Synthetic caller','');"
+				),
+			/CHECK/
+		);
+		assert.throws(
+			() =>
+				client.exec(
+					"INSERT INTO incident_message (id,incident_id,sender_user_id,sender_kind,sender_name,text) VALUES ('unknown','missing','owner','caller','Synthetic caller','Need help');"
+				),
+			/FOREIGN KEY/
+		);
+		assert.deepEqual(client.pragma('foreign_key_check'), []);
+	} finally {
+		client.close();
+	}
+});
+
 test('location view migration preserves notification and push history with rollback safety', () => {
 	const client = new Database(':memory:');
 	client.pragma('foreign_keys=ON');

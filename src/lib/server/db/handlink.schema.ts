@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import {
 	check,
+	blob,
 	index,
 	integer,
 	real,
@@ -638,6 +639,39 @@ export const notification = sqliteTable(
 		check(
 			'notification_viewer',
 			sql`${t.type} <> 'location_viewed' or (${t.locationSessionId} is not null and ${t.actorUserId} is not null and length(trim(${t.actorName})) > 0)`
+		)
+	]
+);
+
+export const incidentMessage = sqliteTable(
+	'incident_message',
+	{
+		sequence: integer('sequence').primaryKey({ autoIncrement: true }),
+		id: text('id').notNull().unique(),
+		incidentId: text('incident_id')
+			.notNull()
+			.references(() => incident.id, { onDelete: 'restrict' }),
+		senderUserId: accountReference('sender_user_id'),
+		senderKind: text('sender_kind', { enum: ['caller', 'dispatcher'] }).notNull(),
+		senderName: text('sender_name').notNull(),
+		text: text('text').notNull().default(''),
+		media: blob('media', { mode: 'buffer' }),
+		mediaType: text('media_type'),
+		mediaName: text('media_name'),
+		mediaBytes: integer('media_bytes').notNull().default(0),
+		createdAt: created()
+	},
+	(t) => [
+		index('incident_message_case_idx').on(t.incidentId, t.sequence),
+		index('incident_message_sender_time_idx').on(t.senderUserId, t.createdAt),
+		check('incident_message_kind', sql`${t.senderKind} in ('caller','dispatcher')`),
+		check(
+			'incident_message_text',
+			sql`length(${t.text}) <= 2000 and (length(trim(${t.text})) > 0 or ${t.media} is not null)`
+		),
+		check(
+			'incident_message_media',
+			sql`(${t.media} is null and ${t.mediaBytes} = 0 and ${t.mediaType} is null and ${t.mediaName} is null) or (${t.media} is not null and ${t.mediaBytes} = length(${t.media}) and ${t.mediaBytes} between 1 and 10485760 and ${t.mediaType} in ('image/jpeg','image/png','image/webp','video/mp4','video/webm') and ${t.mediaName} is not null)`
 		)
 	]
 );

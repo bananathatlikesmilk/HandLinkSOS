@@ -715,7 +715,7 @@ test('Android opens the 911 dialer only after saved SOS; cancellation and refres
 	const own = (await (await page.request.get('/api/incidents')).json()).incidents;
 	expect(own).toHaveLength(1);
 	await expect(
-		page.getByText(`Incident reference: ${own[0].reference}`, { exact: true })
+		page.getByText(`For ${own[0].personName} · ${own[0].reference}`, { exact: true })
 	).toBeVisible();
 	await page.reload();
 	await expect(page.getByRole('button', { name: 'Open phone dialer', exact: true })).toBeVisible();

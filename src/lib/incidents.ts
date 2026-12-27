@@ -23,6 +23,7 @@ export type IncidentCancellation = {
 };
 
 export type IncidentSummary = {
+	callerMessageCount?: number;
 	provincialWorkflow?: boolean;
 	provincialIntake?: boolean;
 	suggestedLguId?: string | null;

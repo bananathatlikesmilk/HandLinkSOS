@@ -1,4 +1,5 @@
 <script lang="ts">
+	import IncidentMessages from './IncidentMessages.svelte';
 	import { onMount } from 'svelte';
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
 	import IncidentCancellationReview from './IncidentCancellationReview.svelte';
@@ -489,6 +490,9 @@
 								: incidentStatusLabel(selected.incident)}</span
 						>
 					</div>
+					{#if ownIncident}{#key selected.incident.id}<IncidentMessages
+								incidentId={selected.incident.id}
+							/>{/key}{/if}
 					<table class="report-fields">
 						<tbody>
 							<tr>
