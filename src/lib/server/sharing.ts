@@ -131,6 +131,37 @@ export function getSharing(event: RequestEvent, id: string | undefined) {
 	return db.transaction(() => ({ session: serialize(sharingTarget(id), identity.id) }));
 }
 
+export function viewSharing(event: RequestEvent, id: string | undefined) {
+	requireUser(event);
+	expireLocationSessions(db);
+	return db.transaction(
+		(tx) => {
+			const { identity, ownProfile } = requireUser(event);
+			const row = sharingTarget(id);
+			// Reuse the full recipient, trust, owner and expiry checks before recording or exposing a point.
+			const session = serialize(row, identity.id);
+			if (!session.isOwner && session.point) {
+				const owner = activeSharingOwner(tx, row.ownerProfileId)!;
+				tx.insert(notification)
+					.values({
+						userId: owner.user.id,
+						locationSessionId: row.id,
+						type: 'location_viewed',
+						actorUserId: identity.id,
+						actorName: ownProfile
+							? `${ownProfile.firstName} ${ownProfile.lastName}`
+							: identity.name,
+						deliveryKey: `location_viewed:${row.id}:${identity.id}`
+					})
+					.onConflictDoNothing()
+					.run();
+			}
+			return { session };
+		},
+		{ behavior: 'immediate' }
+	);
+}
+
 export function startSharing(event: RequestEvent, input: z.output<typeof locationStartInput>) {
 	return db.transaction(
 		(tx) => {

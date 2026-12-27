@@ -18,7 +18,13 @@ import { activeSharingOwner, sharingCandidates } from './location-policy.ts';
 import { sharingStatus } from './sharing.ts';
 import { incidentReferenceCode } from './incident-references.ts';
 
-const displayedTypes = ['sos', 'location_shared', 'location_expiring', 'location_expired'] as const;
+const displayedTypes = [
+	'sos',
+	'location_shared',
+	'location_expiring',
+	'location_expired',
+	'location_viewed'
+] as const;
 
 function locationNotice(
 	row: typeof notification.$inferSelect,
@@ -121,6 +127,20 @@ export function listNotifications(event: RequestEvent) {
 			.all();
 		return {
 			notifications: rows.flatMap((row): AppNotification[] => {
+				if (row.notification.type === 'location_viewed') {
+					return row.notification.locationSessionId
+						? [
+								{
+									id: row.notification.id,
+									type: 'location_viewed',
+									sessionId: row.notification.locationSessionId,
+									viewerName: row.notification.actorName,
+									createdAt: row.notification.createdAt.toISOString(),
+									readAt: row.notification.readAt?.toISOString() ?? null
+								}
+							]
+						: [];
+				}
 				if (row.notification.type !== 'sos') {
 					const notice = locationNotice(row.notification, identity.id);
 					return notice ? [notice] : [];

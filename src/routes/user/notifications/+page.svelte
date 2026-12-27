@@ -217,6 +217,8 @@
 					<h2>
 						{#if item.type === 'sos'}
 							{item.callerName} sent an SOS for you
+						{:else if item.type === 'location_viewed'}
+							{item.viewerName} viewed your shared location
 						{:else if item.type === 'location_shared'}
 							{item.ownerName} shared their location with you
 						{:else if item.type === 'location_expiring'}
@@ -231,6 +233,12 @@
 				</div>
 				{#if item.type === 'sos'}
 					<p class="user-copy mt-2">Status: <strong>{item.status}</strong></p>
+				{:else if item.type === 'location_viewed'}
+					<p class="user-copy mt-2">
+						First view during this sharing session. This does not mean they are still watching.
+					</p>
+					<a class="btn mt-3 btn-outline" href={resolve('/user/sharing')}>Manage location sharing</a
+					>
 				{:else if item.type === 'location_expiring'}
 					{#if item.sessionStatus === 'active' && Date.parse(item.expiresAt) > preview.clock}
 						{#if item.isOwner}

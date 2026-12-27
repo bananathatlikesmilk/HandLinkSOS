@@ -3,6 +3,120 @@ import { spawnSync } from 'node:child_process';
 import { database, headers, login, origin, privateMedical, provision } from './incident-fixture';
 import { approveSharingTrust, expireSharing, sharingInput } from './sharing-fixture';
 
+test('shared location first views notify only the owner once per authorized viewer and session', async ({
+	request,
+	playwright
+}) => {
+	test.setTimeout(90000);
+	const owner = await provision(),
+		viewer = await provision(),
+		second = await provision(),
+		outsider = await provision();
+	for (const person of [viewer, second, outsider])
+		approveSharingTrust(owner.profileId, person.profileId);
+	const db = database();
+	try {
+		db.prepare('UPDATE user_profile SET first_name=? WHERE id=?').run('Dana', viewer.profileId);
+		db.prepare('UPDATE user_profile SET first_name=? WHERE id=?').run('Lee', second.profileId);
+	} finally {
+		db.close();
+	}
+	const recipient = await playwright.request.newContext({ baseURL: origin });
+	const other = await playwright.request.newContext({ baseURL: origin });
+	try {
+		await login(request, owner);
+		const input = { ...sharingInput(viewer.id), recipientUserIds: [viewer.id, second.id] };
+		const created = await request.post('/api/sharing', { headers, data: input });
+		expect(created.status()).toBe(200);
+		const id = (await created.json()).session.id;
+		const endpoint = `/api/sharing/${id}/view`;
+		await login(recipient, viewer);
+		await login(other, outsider);
+		expect((await other.post(endpoint, { headers, data: {} })).status()).toBe(404);
+		expect((await recipient.post(endpoint, { data: {} })).status()).toBe(403);
+		expect(
+			(await recipient.post(endpoint, { headers, data: { viewerName: 'Forged' } })).status()
+		).toBe(422);
+		await recipient.get('/api/sharing');
+		await recipient.get(`/api/sharing/${id}`);
+		await request.post(endpoint, { headers, data: {} });
+		const notices = async () =>
+			(await (await request.get('/api/notifications')).json()).notifications.filter(
+				(row: { type: string }) => row.type === 'location_viewed'
+			);
+		expect(await notices()).toEqual([]);
+		const empty = database();
+		try {
+			empty.prepare('DELETE FROM location_point WHERE session_id=?').run(id);
+		} finally {
+			empty.close();
+		}
+		expect(
+			(await (await recipient.post(endpoint, { headers, data: {} })).json()).session.point
+		).toBeNull();
+		expect(await notices()).toEqual([]);
+		const point = database();
+		try {
+			point
+				.prepare(
+					'INSERT INTO location_point (id,session_id,latitude,longitude,accuracy,recorded_at) VALUES (?,?,?,?,?,?)'
+				)
+				.run(crypto.randomUUID(), id, 14.5995, 120.9842, 10, Date.now());
+		} finally {
+			point.close();
+		}
+		const results = await Promise.all(
+			Array.from({ length: 5 }, () => recipient.post(endpoint, { headers, data: {} }))
+		);
+		for (const response of results) expect(response.status()).toBe(200);
+		const first = await notices();
+		expect(first).toHaveLength(1);
+		expect(first[0]).toMatchObject({
+			type: 'location_viewed',
+			viewerName: 'Dana Reyes',
+			sessionId: id,
+			readAt: null
+		});
+		expect(JSON.stringify(first)).not.toMatch(/latitude|longitude|actorUserId|PRIVATE-INCIDENT/);
+		expect(
+			(await (await recipient.get('/api/notifications')).json()).notifications.some(
+				(row: { type: string }) => row.type === 'location_viewed'
+			)
+		).toBe(false);
+		expect(
+			(
+				await recipient.post(`/api/notifications/${first[0].id}/read`, { headers, data: {} })
+			).status()
+		).toBe(404);
+		expect(
+			(await request.post(`/api/notifications/${first[0].id}/read`, { headers, data: {} })).status()
+		).toBe(200);
+		await recipient.post(endpoint, { headers, data: {} });
+		expect((await notices())[0].readAt).not.toBeNull();
+		await login(other, second);
+		expect((await other.post(endpoint, { headers, data: {} })).status()).toBe(200);
+		expect((await notices()).map((row: { viewerName: string }) => row.viewerName).sort()).toEqual([
+			'Dana Reyes',
+			'Lee Reyes'
+		]);
+		const revoked = database();
+		try {
+			revoked
+				.prepare('UPDATE location_recipient SET revoked_at=? WHERE session_id=? AND user_id=?')
+				.run(Date.now(), id, viewer.id);
+		} finally {
+			revoked.close();
+		}
+		expect((await recipient.post(endpoint, { headers, data: {} })).status()).toBe(404);
+		expireSharing(id);
+		expect((await other.post(endpoint, { headers, data: {} })).status()).toBe(410);
+		expect(await notices()).toHaveLength(2);
+	} finally {
+		await recipient.dispose();
+		await other.dispose();
+	}
+});
+
 test('24-hour sharing is bounded, retry-safe and can be stopped early', async ({ request }) => {
 	const owner = await provision(),
 		viewer = await provision();

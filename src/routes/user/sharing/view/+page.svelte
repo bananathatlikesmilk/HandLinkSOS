@@ -32,6 +32,7 @@
 		error = '';
 		let stopped = false;
 		let request: AbortController | null = null;
+		let opened = false;
 		async function refresh() {
 			if (document.hidden || request || stopped) return;
 			if (!id) {
@@ -43,10 +44,18 @@
 			request = controller;
 			try {
 				const result = await apiRequest<{ session: SharedLocationSession }>(
-					`/api/sharing/${encodeURIComponent(id)}`,
-					{ signal: controller.signal }
+					`/api/sharing/${encodeURIComponent(id)}${opened ? '' : '/view'}`,
+					opened
+						? { signal: controller.signal }
+						: {
+								method: 'POST',
+								headers: { 'Content-Type': 'application/json' },
+								body: '{}',
+								signal: controller.signal
+							}
 				);
 				if (!stopped && !controller.signal.aborted) {
+					opened = result.session.isOwner || !!result.session.point;
 					session = result.session;
 					error = '';
 				}
@@ -89,6 +98,9 @@
 			<p class="user-kicker">SHARED WITH YOU</p>
 			<h1 class="user-title mt-3">{share.ownerName}'s location</h1>
 			<p class="user-copy mt-3">Sharing until {new Date(share.expiresAt).toLocaleString()}.</p>
+			{#if !share.isOwner}<p class="user-copy mt-2">
+					The sharer is notified of your first view during this sharing session.
+				</p>{/if}
 		</div>
 		{#if share.point}
 			<LocationMap

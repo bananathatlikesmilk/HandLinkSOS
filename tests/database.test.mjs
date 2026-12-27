@@ -39,6 +39,60 @@ function seed(client) {
 			.run(id, owner, 'First', 'Last', '2000-01-01', 'Female', '+639171234567', Date.now());
 }
 
+test('location view migration preserves notification and push history with rollback safety', () => {
+	const client = new Database(':memory:');
+	client.pragma('foreign_keys=ON');
+	try {
+		const migrations = readMigrationFiles({ migrationsFolder: './drizzle' });
+		for (const migration of migrations.slice(0, 22))
+			for (const statement of migration.sql) client.exec(statement);
+		seed(client);
+		client.exec(
+			"INSERT INTO notification (id,user_id,type,delivery_key,created_at,read_at,delivered_at) VALUES ('notice','owner','trusted_request','notice',1000,2000,3000); INSERT INTO device (id,user_id,platform,push_token) VALUES ('device','owner','android','synthetic-token'); INSERT INTO push_delivery (id,notification_id,device_id,state,attempts,next_attempt_at,lease_until,accepted_at,created_at) VALUES ('delivery','notice','device','sent',2,1000,2000,3000,500);"
+		);
+		const before = client.prepare('SELECT * FROM notification').all();
+		const deliveries = client.prepare('SELECT * FROM push_delivery').all();
+		const apply = () => {
+			for (const statement of migrations[22].sql) client.exec(statement);
+		};
+		assert.throws(
+			client.transaction(() => {
+				apply();
+				throw new Error('isolated view rollback');
+			}),
+			/isolated view rollback/
+		);
+		assert.deepEqual(client.prepare('SELECT * FROM notification').all(), before);
+		assert.deepEqual(client.prepare('SELECT * FROM push_delivery').all(), deliveries);
+		apply();
+		const after = client.prepare('SELECT * FROM notification').all();
+		assert.deepEqual(
+			after.map((row) => Object.fromEntries(Object.keys(before[0]).map((key) => [key, row[key]]))),
+			before
+		);
+		assert.equal(after[0].actor_user_id, null);
+		assert.equal(after[0].actor_name, '');
+		assert.deepEqual(client.prepare('SELECT * FROM push_delivery').all(), deliveries);
+		assert.throws(
+			() =>
+				client.exec(
+					"INSERT INTO notification (id,user_id,type,delivery_key) VALUES ('invalid','owner','location_viewed','invalid')"
+				),
+			/CHECK/
+		);
+		assert.throws(
+			() =>
+				client.exec(
+					"INSERT INTO notification (id,user_id,type,delivery_key) VALUES ('duplicate','owner','sos','notice')"
+				),
+			/UNIQUE/
+		);
+		assert.deepEqual(client.pragma('foreign_key_check'), []);
+	} finally {
+		client.close();
+	}
+});
+
 test('tutorial migration preserves existing accounts and supports transaction rollback', () => {
 	const client = new Database(':memory:');
 	client.pragma('foreign_keys=ON');

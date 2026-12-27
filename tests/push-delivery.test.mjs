@@ -199,6 +199,37 @@ test('failed delivery retries with backoff; invalid FCM tokens are revoked', asy
 	}
 });
 
+test('location view push reaches only the owner with generic content and stops after sharing ends', async () => {
+	const f = fixture();
+	try {
+		f.client
+			.prepare(
+				"INSERT INTO location_session (id,owner_profile_id,created_at,expires_at) VALUES ('share','p-owner',?,?)"
+			)
+			.run(f.now, f.now + 600000);
+		const insert = f.client.prepare(
+			"INSERT INTO notification (id,user_id,type,location_session_id,delivery_key,created_at,actor_user_id,actor_name) VALUES (?,'owner','location_viewed','share',?,?,'viewer','PRIVATE-VIEWER')"
+		);
+		insert.run('view-notice', 'view-notice', f.now);
+		const messages = [];
+		const send = async (message) => {
+			messages.push(message);
+			return 'accepted';
+		};
+		await deliverPushNotifications(f.db, send, new Date(f.now));
+		await deliverPushNotifications(f.db, send, new Date(f.now + 1000));
+		assert.equal(messages.length, 1);
+		assert.equal(messages[0].token, 'fake-owner-token-123456789');
+		assert.ok(!JSON.stringify(messages[0]).match(/PRIVATE|latitude|longitude|14\.5995/));
+		insert.run('after-stop', 'after-stop', f.now);
+		f.client.prepare("UPDATE location_session SET cancelled_at=? WHERE id='share'").run(f.now);
+		await deliverPushNotifications(f.db, send, new Date(f.now + 2000));
+		assert.equal(messages.length, 1);
+	} finally {
+		f.client.close();
+	}
+});
+
 test('final-minute trusted alerts require current sharing access and expire at the session deadline', async () => {
 	const f = fixture();
 	try {

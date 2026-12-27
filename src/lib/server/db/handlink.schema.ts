@@ -613,18 +613,31 @@ export const notification = sqliteTable(
 			onDelete: 'restrict'
 		}),
 		type: text('type', {
-			enum: ['sos', 'location_shared', 'location_expiring', 'location_expired', 'trusted_request']
+			enum: [
+				'sos',
+				'location_shared',
+				'location_expiring',
+				'location_expired',
+				'trusted_request',
+				'location_viewed'
+			]
 		}).notNull(),
 		deliveryKey: text('delivery_key').notNull().unique(),
 		createdAt: created(),
 		deliveredAt: integer('delivered_at', { mode: 'timestamp_ms' }),
-		readAt: integer('read_at', { mode: 'timestamp_ms' })
+		readAt: integer('read_at', { mode: 'timestamp_ms' }),
+		actorUserId: text('actor_user_id').references(() => user.id, { onDelete: 'restrict' }),
+		actorName: text('actor_name').notNull().default('')
 	},
 	(t) => [
 		index('notification_user_time_idx').on(t.userId, t.createdAt),
 		check(
 			'notification_type',
-			sql`${t.type} in ('sos','location_shared','location_expiring','location_expired','trusted_request')`
+			sql`${t.type} in ('sos','location_shared','location_expiring','location_expired','trusted_request','location_viewed')`
+		),
+		check(
+			'notification_viewer',
+			sql`${t.type} <> 'location_viewed' or (${t.locationSessionId} is not null and ${t.actorUserId} is not null and length(trim(${t.actorName})) > 0)`
 		)
 	]
 );

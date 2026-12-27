@@ -14,7 +14,13 @@ import {
 } from './db/schema.ts';
 import { activeSharingOwner, sharingCandidates } from './location-policy.ts';
 
-const types = ['sos', 'location_shared', 'location_expiring', 'location_expired'] as const;
+const types = [
+	'sos',
+	'location_shared',
+	'location_expiring',
+	'location_expired',
+	'location_viewed'
+] as const;
 const maxAge = 15 * 60000;
 
 function eligible(database: typeof db, notice: typeof notification.$inferSelect, now: Date) {

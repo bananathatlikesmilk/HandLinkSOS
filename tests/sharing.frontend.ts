@@ -2,6 +2,64 @@ import { expect, test } from '@playwright/test';
 import { database, headers, login, origin, provision } from './incident-fixture';
 import { approveSharingTrust, expireSharing, sharingInput } from './sharing-fixture';
 
+test('viewing shared location shows the owner a named notification without polling duplicates', async ({
+	page,
+	browser
+}) => {
+	const owner = await provision(),
+		viewer = await provision();
+	approveSharingTrust(owner.profileId, viewer.profileId);
+	await login(page.request, owner);
+	const response = await page.request.post('/api/sharing', {
+		headers,
+		data: sharingInput(viewer.id)
+	});
+	const id = (await response.json()).session.id;
+	const context = await browser.newContext({ baseURL: origin });
+	try {
+		await login(context.request, viewer);
+		const viewing = await context.newPage();
+		await viewing.goto(`/user/sharing/view?id=${id}`);
+		await expect(
+			viewing.getByRole('heading', { name: "Casey Reyes's location", exact: true })
+		).toBeVisible();
+		await expect(
+			viewing.getByText('The sharer is notified of your first view during this sharing session.')
+		).toBeVisible();
+		await page.setViewportSize({ width: 390, height: 844 });
+		await page.goto('/user/notifications');
+		const heading = page.getByRole('heading', {
+			name: 'Casey Reyes viewed your shared location',
+			exact: true
+		});
+		await expect(heading).toBeVisible();
+		const card = page.locator('article').filter({ has: heading });
+		await expect(card).toContainText('This does not mean they are still watching.');
+		for (const theme of ['light', 'dark']) {
+			await page.evaluate(
+				(value) => document.documentElement.setAttribute('data-appearance', value),
+				theme
+			);
+			await card.screenshot({
+				path: test.info().outputPath(`location-viewed-${theme}.png`),
+				animations: 'disabled'
+			});
+		}
+		await viewing.reload();
+		await expect(
+			viewing.getByRole('heading', { name: "Casey Reyes's location", exact: true })
+		).toBeVisible();
+		await viewing.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+		const notices = (
+			await (await page.request.get('/api/notifications')).json()
+		).notifications.filter((notice: { type: string }) => notice.type === 'location_viewed');
+		expect(notices).toHaveLength(1);
+		expect(notices[0].readAt).not.toBeNull();
+	} finally {
+		await context.close();
+	}
+});
+
 test('Select all sharing recipients supports partial selection and sends only eligible accounts', async ({
 	page
 }) => {
