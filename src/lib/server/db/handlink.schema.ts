@@ -671,7 +671,7 @@ export const incidentMessage = sqliteTable(
 		),
 		check(
 			'incident_message_media',
-			sql`(${t.media} is null and ${t.mediaBytes} = 0 and ${t.mediaType} is null and ${t.mediaName} is null) or (${t.media} is not null and ${t.mediaBytes} = length(${t.media}) and ${t.mediaBytes} between 1 and 10485760 and ${t.mediaType} in ('image/jpeg','image/png','image/webp','video/mp4','video/webm') and ${t.mediaName} is not null)`
+			sql`(${t.media} is null and ${t.mediaBytes} = 0 and ${t.mediaType} is null and ${t.mediaName} is null) or (${t.media} is not null and ${t.mediaBytes} = length(${t.media}) and ${t.mediaBytes} between 1 and 26214400 and ${t.mediaType} in ('image/jpeg','image/png','image/webp','video/mp4','video/webm') and ${t.mediaName} is not null)`
 		)
 	]
 );

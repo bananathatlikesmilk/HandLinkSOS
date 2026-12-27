@@ -99,6 +99,62 @@ test('incident message migration preserves cases and adds private append-only me
 	}
 });
 
+test('media capacity migration preserves messages, blobs and sequence with atomic rollback', () => {
+	const client = new Database(':memory:');
+	client.pragma('foreign_keys=ON');
+	try {
+		const migrations = readMigrationFiles({ migrationsFolder: './drizzle' });
+		for (const migration of migrations.slice(0, 24))
+			for (const statement of migration.sql) client.exec(statement);
+		seed(client);
+		client.exec(
+			"INSERT INTO incident (id,person_profile_id,caller_user_id,caller_name,latitude,longitude,idempotency_key) VALUES ('case','profile-owner','owner','Synthetic caller',14,121,'capacity');"
+		);
+		const insert = client.prepare(
+			"INSERT INTO incident_message (id,incident_id,sender_user_id,sender_kind,sender_name,text,media,media_type,media_name,media_bytes,created_at) VALUES (?,'case','owner','caller','Synthetic caller','',?,'video/mp4','test.mp4',?,12345)"
+		);
+		insert.run('saved', Buffer.from('synthetic media'), 15);
+		insert.run('deleted', Buffer.from('x'), 1);
+		client.exec("DELETE FROM incident_message WHERE id='deleted'");
+		const before = client.prepare('SELECT * FROM incident_message').all();
+		const apply = () => {
+			for (const statement of migrations[24].sql) client.exec(statement);
+		};
+		assert.throws(
+			client.transaction(() => {
+				apply();
+				throw new Error('capacity rollback');
+			}),
+			/capacity rollback/
+		);
+		assert.deepEqual(client.prepare('SELECT * FROM incident_message').all(), before);
+		client.transaction(apply)();
+		assert.deepEqual(client.prepare('SELECT * FROM incident_message').all(), before);
+		insert.run('larger', Buffer.alloc(25 * 1024 * 1024), 25 * 1024 * 1024);
+		assert.equal(
+			client.prepare("SELECT sequence FROM incident_message WHERE id='larger'").get().sequence,
+			3
+		);
+		assert.throws(
+			() => insert.run('oversize', Buffer.alloc(25 * 1024 * 1024 + 1), 25 * 1024 * 1024 + 1),
+			/CHECK/
+		);
+		assert.throws(() => insert.run('saved', Buffer.from('x'), 1), /UNIQUE/);
+		assert.throws(() => client.exec("DELETE FROM incident WHERE id='case'"), /FOREIGN KEY/);
+		assert.equal(
+			client
+				.prepare(
+					"SELECT count(*) n FROM sqlite_master WHERE type='index' AND name IN ('incident_message_case_idx','incident_message_sender_time_idx')"
+				)
+				.get().n,
+			2
+		);
+		assert.deepEqual(client.pragma('foreign_key_check'), []);
+	} finally {
+		client.close();
+	}
+});
+
 test('location view migration preserves notification and push history with rollback safety', () => {
 	const client = new Database(':memory:');
 	client.pragma('foreign_keys=ON');

@@ -8,6 +8,7 @@ import { assertIncidentLgu } from './lgu-scope.ts';
 import { canHandleIncident } from './incident-workflow.ts';
 import {
 	MAX_CASE_MEDIA_BYTES,
+	MAX_MEDIA_BASE64_CHARS,
 	MAX_PHOTO_BYTES,
 	MAX_VIDEO_BYTES,
 	type IncidentMessage
@@ -20,10 +21,7 @@ export const messageInput = z
 		attachment: z
 			.strictObject({
 				name: z.string().trim().min(1).max(150),
-				base64: z
-					.string()
-					.min(4)
-					.max(14 * 1024 * 1024)
+				base64: z.string().min(4).max(MAX_MEDIA_BASE64_CHARS)
 			})
 			.optional()
 	})
@@ -132,7 +130,7 @@ function decodeAttachment(input: z.output<typeof messageInput>['attachment']) {
 		mediaType = 'video/webm';
 	if (!mediaType) error(422, 'Choose a JPEG, PNG, WebP photo or MP4/WebM video.');
 	if (media.length > (mediaType.startsWith('image/') ? MAX_PHOTO_BYTES : MAX_VIDEO_BYTES))
-		error(413, 'Photos must be 5 MB or smaller; videos must be 10 MB or smaller.');
+		error(413, 'Photos must be 10 MB or smaller; videos must be 25 MB or smaller.');
 	const mediaName = input.name.replace(/[\\/\p{Cc}]/gu, '_');
 	return { media, mediaType, mediaName, mediaBytes: media.length };
 }

@@ -2,7 +2,7 @@
 	import { onDestroy, onMount, untrack } from 'svelte';
 	import { afterNavigate } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { CircleCheck, Phone } from '@lucide/svelte';
+	import { CircleCheck, Phone, MessageCircle } from '@lucide/svelte';
 	import { dialerHandoffKey, nativeDialerAvailable, openPhoneDialer } from '#lib/native/phone.ts';
 	import { phoneDialerHref, SOS_PHONE_PATTERN } from '#lib/emergency-phone.ts';
 	import { apiRequest } from '#lib/client/request.ts';
@@ -16,6 +16,11 @@
 	let notice = $state('');
 	let disposed = false;
 	let refreshVersion = 0;
+	function showMessages() {
+		const panel = document.getElementById('incident-messages');
+		panel?.scrollIntoView({ block: 'start' });
+		panel?.querySelector('textarea')?.focus({ preventScroll: true });
+	}
 	async function currentNumber() {
 		const version = ++refreshVersion;
 		const result = await apiRequest<{ number: string }>('/api/emergency-phone');
@@ -92,14 +97,17 @@
 <div class="call-screen">
 	<p class="user-kicker">EMERGENCY CALLS</p>
 	<div class="dispatcher-avatar">
-		{#if data.incident}<CircleCheck size={64} strokeWidth={1.1} />{:else}<Phone
-				size={64}
+		{#if data.incident}<CircleCheck size={36} strokeWidth={1.1} />{:else}<Phone
+				size={36}
 				strokeWidth={1.1}
 			/>{/if}
 	</div>
 	{#if data.incident}
 		<h1 class="user-title">SOS sent</h1>
 		<p class="user-copy mt-3">For {data.incident.personName} · {data.incident.reference}</p>
+		<button class="btn mt-5 w-full btn-primary" onclick={showMessages}>
+			<MessageCircle size={22} aria-hidden="true" /> Message dispatch
+		</button>
 		<p class="user-copy mt-3">Tap Call—or message dispatch below if you can't speak.</p>
 	{:else}
 		<h1 class="user-title">Call through your phone</h1>
@@ -108,14 +116,14 @@
 		Dial {phoneNumber}. You must tap Call; HandLink never calls automatically.
 	</p>
 	{#if native}
-		<button class="btn mt-6 w-full btn-primary" disabled={opening} onclick={openDialer}>
+		<button class="btn mt-4 w-full btn-outline" disabled={opening} onclick={openDialer}>
 			<Phone size={19} aria-hidden="true" />
 			{opening ? 'Opening phone dialer...' : 'Open phone dialer'}
 		</button>
 	{:else}
 		<!-- eslint-disable svelte/no-navigation-without-resolve -- The Android intent opens an external dial screen, not an app route. -->
 		<a
-			class="btn mt-6 w-full btn-primary"
+			class="btn mt-4 w-full btn-outline"
 			href={phoneDialerHref(phoneNumber)}
 			onclick={openDialer}
 			aria-disabled={opening}
@@ -146,13 +154,14 @@
 		min-height: 550px;
 	}
 	.dispatcher-avatar {
-		width: 150px;
-		height: 150px;
+		width: 72px;
+		height: 72px;
 		border-radius: 50%;
 		border: 1px solid #838977;
 		display: grid;
 		place-items: center;
-		margin: 35px 0;
-		background: #25281b;
+		margin: 16px 0;
+		background: var(--app-surface-alt);
+		color: var(--app-text);
 	}
 </style>

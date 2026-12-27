@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount, tick } from 'svelte';
+	import { MessageCircle } from '@lucide/svelte';
 	import { resolve } from '$app/paths';
 	import { apiRequest } from '#lib/client/request.ts';
 	import {
@@ -83,7 +84,7 @@
 			) ||
 				selected.size > (selected.type.startsWith('image/') ? MAX_PHOTO_BYTES : MAX_VIDEO_BYTES))
 		) {
-			error = 'Choose a JPEG, PNG or WebP photo up to 5 MB, or MP4/WebM video up to 10 MB.';
+			error = 'Choose a JPEG, PNG or WebP photo up to 10 MB, or MP4/WebM video up to 25 MB.';
 			file = null;
 			if (input) input.value = '';
 			return;
@@ -116,12 +117,16 @@
 				}
 				pending = submission;
 			}
-			const result = await apiRequest<{ message: IncidentMessage }>(endpoint, {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify(pending),
-				signal: controller.signal
-			});
+			const result = await apiRequest<{ message: IncidentMessage }>(
+				endpoint,
+				{
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify(pending),
+					signal: controller.signal
+				},
+				pending.attachment ? 120000 : 20000
+			);
 			if (stopped) return;
 			if (!messages.some((message) => message.id === result.message.id))
 				messages = [...messages, result.message].sort((a, b) => a.sequence - b.sequence);
@@ -159,7 +164,11 @@
 </script>
 
 <section class="incident-messages" id="incident-messages" aria-label="Incident messages">
-	<h2>{caller ? "Can't speak? Message dispatch" : 'Caller messages'}</h2>
+	<h2>
+		<MessageCircle size={26} aria-hidden="true" />{caller
+			? "Can't speak? Message dispatch"
+			: 'Caller messages'}
+	</h2>
 	<p class="message-help">
 		{caller
 			? 'Text or send a photo/video. Send only when safe.'
@@ -234,10 +243,10 @@
 				/></label
 			>
 			<p class="message-help">
-				Photo: 5 MB max. Video: 10 MB max. Media is private to this case; 24 MB total per case.
+				Photo: 10 MB max. Video: 25 MB max. Private to this case; 100 MB total per case.
 			</p>
 			<button class="btn btn-primary" disabled={sending || !canSend || (!text.trim() && !file)}
-				>{sending ? 'Sending…' : 'Send message'}</button
+				>{sending ? (file ? 'Uploading...' : 'Sending...') : 'Send message'}</button
 			>
 		</form>{/if}
 	{#if notice}<p class="message-help" role="status">{notice}</p>{/if}
@@ -248,16 +257,21 @@
 		width: 100%;
 		min-width: 0;
 		padding: 1.1rem;
-		border: 1px solid var(--app-border);
+		border: 2px solid var(--app-accent, #16a085);
 		border-radius: 14px;
+		box-shadow: 0 4px 20px rgb(0 0 0 / 8%);
+		scroll-margin-top: 6rem;
 		background: var(--app-surface);
 		color: var(--app-text);
 		text-align: left;
 		margin-top: 1.5rem;
 	}
 	h2 {
-		font-size: 1.15rem;
-		font-weight: 600;
+		display: flex;
+		align-items: center;
+		gap: 0.65rem;
+		font-size: 1.25rem;
+		font-weight: 700;
 	}
 	.message-help,
 	time {

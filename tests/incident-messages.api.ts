@@ -1,10 +1,84 @@
 import { expect, test } from '@playwright/test';
-import { headers, login, origin, provision, sos, stageMunicipalIntake } from './incident-fixture';
+import {
+	database,
+	headers,
+	login,
+	origin,
+	provision,
+	sos,
+	stageMunicipalIntake
+} from './incident-fixture';
 
 const png = Buffer.from(
 	'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aRz0AAAAASUVORK5CYII=',
 	'base64'
 );
+
+test('larger photos and videos respect the expanded per-case quota', async ({ request }) => {
+	test.setTimeout(120000);
+	const caller = await provision();
+	await login(request, caller);
+	const created = await request.post('/api/incidents', { headers, data: sos(caller.profileId) });
+	expect(created.status()).toBe(201);
+	const { id } = (await created.json()).incident;
+	const endpoint = `/api/incidents/${id}/messages`;
+	for (const [name, size, signature] of [
+		['large.png', 6 * 1024 * 1024, png.subarray(0, 8)],
+		['large.mp4', 25 * 1024 * 1024, Buffer.from([0, 0, 0, 24, ...Buffer.from('ftypisom')])]
+	] as const) {
+		const bytes = Buffer.alloc(size);
+		signature.copy(bytes);
+		const response = await request.post(endpoint, {
+			headers,
+			data: { id: crypto.randomUUID(), attachment: { name, base64: bytes.toString('base64') } }
+		});
+		expect(response.status(), await response.text()).toBe(200);
+		expect((await response.json()).message.mediaBytes).toBe(size);
+	}
+	// Fill only the isolated fixture database to one photo below the case quota.
+	const client = database();
+	try {
+		const { bytes } = client
+			.prepare('SELECT sum(media_bytes) bytes FROM incident_message WHERE incident_id=?')
+			.get(id) as { bytes: number };
+		let remaining = 100 * 1024 * 1024 - bytes - png.length;
+		const insert = client.prepare(
+			"INSERT INTO incident_message (id,incident_id,sender_user_id,sender_kind,sender_name,media,media_type,media_name,media_bytes) VALUES (?,?,?,'caller','Synthetic caller',zeroblob(?),'video/mp4','quota.mp4',?)"
+		);
+		while (remaining > 0) {
+			const size = Math.min(remaining, 25 * 1024 * 1024);
+			insert.run(crypto.randomUUID(), id, caller.id, size, size);
+			remaining -= size;
+		}
+	} finally {
+		client.close();
+	}
+	const last = await request.post(endpoint, {
+		headers,
+		data: {
+			id: crypto.randomUUID(),
+			attachment: { name: 'last.png', base64: png.toString('base64') }
+		}
+	});
+	expect(last.status()).toBe(200);
+	const overQuota = await request.post(endpoint, {
+		headers,
+		data: {
+			id: crypto.randomUUID(),
+			attachment: { name: 'extra.png', base64: png.toString('base64') }
+		}
+	});
+	expect(overQuota.status()).toBe(413);
+	expect((await overQuota.json()).message).toContain('storage limit');
+	expect(
+		(
+			await request.post(endpoint, {
+				headers,
+				data: { id: crypto.randomUUID(), text: 'Text still works.' }
+			})
+		).status()
+	).toBe(200);
+});
 
 test('incident messages and private media enforce caller, dispatcher assignment, limits and resolution', async ({
 	request,
@@ -92,7 +166,7 @@ test('incident messages and private media enforce caller, dispatcher assignment,
 				})
 			).status()
 		).toBe(422);
-		const oversized = Buffer.alloc(5 * 1024 * 1024 + 1);
+		const oversized = Buffer.alloc(10 * 1024 * 1024 + 1);
 		png.subarray(0, 8).copy(oversized);
 		expect(
 			(
@@ -189,6 +263,18 @@ test('caller and dispatcher exchange messages and photos without starting a call
 			page.getByText("Tap Call—or message dispatch below if you can't speak.")
 		).toBeVisible();
 		const chat = page.getByRole('region', { name: 'Incident messages' });
+		const shortcut = page.getByRole('button', { name: 'Message dispatch', exact: true });
+		await expect(shortcut).toBeInViewport();
+		expect(
+			await shortcut.evaluate((button) => {
+				const bounds = button.getBoundingClientRect();
+				return button.contains(
+					document.elementFromPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2)
+				);
+			})
+		).toBe(true);
+		await shortcut.click();
+		await expect(chat.getByLabel('Message', { exact: true })).toBeFocused();
 		const desk = staff.getByRole('region', { name: 'Incident messages' });
 		await expect(chat.getByRole('button', { name: 'Send message' })).toBeDisabled();
 		await chat
@@ -225,8 +311,10 @@ test('caller and dispatcher exchange messages and photos without starting a call
 			expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
 				true
 			);
-			await chat.screenshot({
+			await page.evaluate(() => window.scrollTo(0, 0));
+			await page.screenshot({
 				path: test.info().outputPath(`incident-messages-${theme}.png`),
+				fullPage: true,
 				animations: 'disabled'
 			});
 		}

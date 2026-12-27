@@ -20,7 +20,7 @@ FROM node:22-alpine AS runtime
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \
     PORT=3000 \
-    BODY_SIZE_LIMIT=16M \
+    BODY_SIZE_LIMIT=40M \
     DATABASE_URL=/app/data/local.db
 
 WORKDIR /app
