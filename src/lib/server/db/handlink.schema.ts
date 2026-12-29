@@ -565,6 +565,30 @@ export const locationRecipient = sqliteTable(
 	]
 );
 
+export const locationView = sqliteTable(
+	'location_view',
+	{
+		id: id(),
+		sessionId: text('session_id')
+			.notNull()
+			.references(() => locationSession.id, { onDelete: 'cascade' }),
+		viewerUserId: accountReference('viewer_user_id'),
+		episodeId: text('episode_id').notNull(),
+		startedAt: integer('started_at', { mode: 'timestamp_ms' }).notNull(),
+		lastSeenAt: integer('last_seen_at', { mode: 'timestamp_ms' }).notNull(),
+		endedAt: integer('ended_at', { mode: 'timestamp_ms' })
+	},
+	(t) => [
+		index('location_view_person_idx').on(t.sessionId, t.viewerUserId, t.endedAt),
+		index('location_view_expiry_idx').on(t.endedAt, t.lastSeenAt),
+		index('location_view_rate_idx').on(t.viewerUserId, t.startedAt),
+		check(
+			'location_view_times',
+			sql`${t.lastSeenAt} >= ${t.startedAt} and (${t.endedAt} is null or ${t.endedAt} >= ${t.lastSeenAt})`
+		)
+	]
+);
+
 export const locationPoint = sqliteTable(
 	'location_point',
 	{
@@ -620,7 +644,9 @@ export const notification = sqliteTable(
 				'location_expiring',
 				'location_expired',
 				'trusted_request',
-				'location_viewed'
+				'location_viewed',
+				'location_view_stopped',
+				'location_view_returned'
 			]
 		}).notNull(),
 		deliveryKey: text('delivery_key').notNull().unique(),
@@ -634,11 +660,11 @@ export const notification = sqliteTable(
 		index('notification_user_time_idx').on(t.userId, t.createdAt),
 		check(
 			'notification_type',
-			sql`${t.type} in ('sos','location_shared','location_expiring','location_expired','trusted_request','location_viewed')`
+			sql`${t.type} in ('sos','location_shared','location_expiring','location_expired','trusted_request','location_viewed','location_view_stopped','location_view_returned')`
 		),
 		check(
 			'notification_viewer',
-			sql`${t.type} <> 'location_viewed' or (${t.locationSessionId} is not null and ${t.actorUserId} is not null and length(trim(${t.actorName})) > 0)`
+			sql`${t.type} not in ('location_viewed','location_view_stopped','location_view_returned') or (${t.locationSessionId} is not null and ${t.actorUserId} is not null and length(trim(${t.actorName})) > 0)`
 		)
 	]
 );

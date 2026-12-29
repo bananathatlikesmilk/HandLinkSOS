@@ -14,6 +14,7 @@ import { requireUser } from './api.ts';
 import { notificationListInput } from './validation.ts';
 import { getCancellation } from './incidents.ts';
 import { expireLocationSessions } from './location-expiry.ts';
+import { expireLocationViewers } from './location-viewing.ts';
 import { activeSharingOwner, sharingCandidates } from './location-policy.ts';
 import { sharingStatus } from './sharing.ts';
 import { incidentReferenceCode } from './incident-references.ts';
@@ -23,7 +24,9 @@ const displayedTypes = [
 	'location_shared',
 	'location_expiring',
 	'location_expired',
-	'location_viewed'
+	'location_viewed',
+	'location_view_stopped',
+	'location_view_returned'
 ] as const;
 
 function locationNotice(
@@ -73,6 +76,7 @@ function locationNotice(
 export function listNotifications(event: RequestEvent) {
 	requireUser(event);
 	expireLocationSessions(db);
+	expireLocationViewers(db);
 	return db.transaction(() => {
 		const { identity } = requireUser(event);
 		const parsed = notificationListInput.safeParse(Object.fromEntries(event.url.searchParams));
@@ -127,12 +131,16 @@ export function listNotifications(event: RequestEvent) {
 			.all();
 		return {
 			notifications: rows.flatMap((row): AppNotification[] => {
-				if (row.notification.type === 'location_viewed') {
+				if (
+					row.notification.type === 'location_viewed' ||
+					row.notification.type === 'location_view_stopped' ||
+					row.notification.type === 'location_view_returned'
+				) {
 					return row.notification.locationSessionId
 						? [
 								{
 									id: row.notification.id,
-									type: 'location_viewed',
+									type: row.notification.type,
 									sessionId: row.notification.locationSessionId,
 									viewerName: row.notification.actorName,
 									createdAt: row.notification.createdAt.toISOString(),

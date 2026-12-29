@@ -209,6 +209,72 @@ test('location view migration preserves notification and push history with rollb
 	}
 });
 
+test('view presence migration preserves named receipts and push delivery history with rollback safety', () => {
+	const client = new Database(':memory:');
+	client.pragma('foreign_keys=ON');
+	try {
+		const migrations = readMigrationFiles({ migrationsFolder: './drizzle' });
+		for (const migration of migrations.slice(0, 25))
+			for (const statement of migration.sql) client.exec(statement);
+		seed(client);
+		client.exec(
+			"INSERT INTO location_session (id,owner_profile_id,created_at,expires_at) VALUES ('share','profile-owner',1000,61000); INSERT INTO notification (id,user_id,type,location_session_id,delivery_key,created_at,read_at,delivered_at,actor_user_id,actor_name) VALUES ('notice','owner','location_viewed','share','receipt',1000,2000,3000,'requester','Synthetic viewer'); INSERT INTO device (id,user_id,platform,push_token) VALUES ('device','owner','android','synthetic'); INSERT INTO push_delivery (id,notification_id,device_id,state,attempts,next_attempt_at,lease_until,accepted_at,created_at) VALUES ('push','notice','device','sent',2,1000,2000,3000,500);"
+		);
+		const before = client.prepare('SELECT * FROM notification').all();
+		const deliveries = client.prepare('SELECT * FROM push_delivery').all();
+		const apply = () => {
+			for (const statement of migrations[25].sql) client.exec(statement);
+		};
+		assert.throws(
+			client.transaction(() => {
+				apply();
+				throw new Error('presence rollback');
+			}),
+			/presence rollback/
+		);
+		assert.deepEqual(client.prepare('SELECT * FROM notification').all(), before);
+		assert.deepEqual(client.prepare('SELECT * FROM push_delivery').all(), deliveries);
+		client.transaction(apply)();
+		assert.deepEqual(client.prepare('SELECT * FROM notification').all(), before);
+		assert.deepEqual(client.prepare('SELECT * FROM push_delivery').all(), deliveries);
+		for (const type of ['location_view_stopped', 'location_view_returned']) {
+			assert.throws(
+				() =>
+					client
+						.prepare('INSERT INTO notification (id,user_id,type,delivery_key) VALUES (?,?,?,?)')
+						.run(type, 'owner', type, type),
+				/CHECK/
+			);
+			client
+				.prepare(
+					"INSERT INTO notification (id,user_id,type,location_session_id,actor_user_id,actor_name,delivery_key) VALUES (?,'owner',?,'share','requester','Synthetic viewer',?)"
+				)
+				.run(type, type, type);
+		}
+		client.exec(
+			"INSERT INTO location_view (id,session_id,viewer_user_id,episode_id,started_at,last_seen_at) VALUES ('watch','share','requester','episode',1000,1001)"
+		);
+		assert.throws(
+			() => client.exec("UPDATE location_view SET ended_at=999 WHERE id='watch'"),
+			/CHECK/
+		);
+		assert.throws(
+			() => client.exec("UPDATE location_view SET viewer_user_id='missing' WHERE id='watch'"),
+			/FOREIGN KEY/
+		);
+		assert.throws(
+			() =>
+				client.exec(
+					"UPDATE notification SET delivery_key='receipt' WHERE id='location_view_stopped'"
+				),
+			/UNIQUE/
+		);
+		assert.deepEqual(client.pragma('foreign_key_check'), []);
+	} finally {
+		client.close();
+	}
+});
+
 test('tutorial migration preserves existing accounts and supports transaction rollback', () => {
 	const client = new Database(':memory:');
 	client.pragma('foreign_keys=ON');

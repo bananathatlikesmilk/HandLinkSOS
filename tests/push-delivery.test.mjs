@@ -208,9 +208,10 @@ test('location view push reaches only the owner with generic content and stops a
 			)
 			.run(f.now, f.now + 600000);
 		const insert = f.client.prepare(
-			"INSERT INTO notification (id,user_id,type,location_session_id,delivery_key,created_at,actor_user_id,actor_name) VALUES (?,'owner','location_viewed','share',?,?,'viewer','PRIVATE-VIEWER')"
+			"INSERT INTO notification (id,user_id,type,location_session_id,delivery_key,created_at,actor_user_id,actor_name) VALUES (?,'owner',?,'share',?,?,'viewer','PRIVATE-VIEWER')"
 		);
-		insert.run('view-notice', 'view-notice', f.now);
+		for (const type of ['location_viewed', 'location_view_stopped', 'location_view_returned'])
+			insert.run(type, type, type, f.now);
 		const messages = [];
 		const send = async (message) => {
 			messages.push(message);
@@ -218,13 +219,15 @@ test('location view push reaches only the owner with generic content and stops a
 		};
 		await deliverPushNotifications(f.db, send, new Date(f.now));
 		await deliverPushNotifications(f.db, send, new Date(f.now + 1000));
-		assert.equal(messages.length, 1);
-		assert.equal(messages[0].token, 'fake-owner-token-123456789');
-		assert.ok(!JSON.stringify(messages[0]).match(/PRIVATE|latitude|longitude|14\.5995/));
-		insert.run('after-stop', 'after-stop', f.now);
+		assert.equal(messages.length, 3);
+		for (const message of messages) {
+			assert.equal(message.token, 'fake-owner-token-123456789');
+			assert.ok(!JSON.stringify(message).match(/PRIVATE|latitude|longitude|14\.5995/));
+		}
+		insert.run('after-stop', 'location_view_stopped', 'after-stop', f.now);
 		f.client.prepare("UPDATE location_session SET cancelled_at=? WHERE id='share'").run(f.now);
 		await deliverPushNotifications(f.db, send, new Date(f.now + 2000));
-		assert.equal(messages.length, 1);
+		assert.equal(messages.length, 3);
 	} finally {
 		f.client.close();
 	}

@@ -32,7 +32,24 @@
 		error = '';
 		let stopped = false;
 		let request: AbortController | null = null;
-		let opened = false;
+		let watchId: string | null = null;
+		const endpoint = `/api/sharing/${encodeURIComponent(id)}/view`;
+		function leave() {
+			const closing = watchId;
+			watchId = null;
+			request?.abort();
+			request = null;
+			session = null;
+			if (!closing) return;
+			// Best effort on navigation/backgrounding. The server lease handles undelivered closes.
+			void fetch(endpoint, {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ watchId: closing, active: false }),
+				credentials: 'same-origin',
+				keepalive: true
+			}).catch(() => {});
+		}
 		async function refresh() {
 			if (document.hidden || request || stopped) return;
 			if (!id) {
@@ -42,20 +59,19 @@
 			}
 			const controller = new AbortController();
 			request = controller;
+			const currentWatch = (watchId ??= crypto.randomUUID());
 			try {
-				const result = await apiRequest<{ session: SharedLocationSession }>(
-					`/api/sharing/${encodeURIComponent(id)}${opened ? '' : '/view'}`,
-					opened
-						? { signal: controller.signal }
-						: {
-								method: 'POST',
-								headers: { 'Content-Type': 'application/json' },
-								body: '{}',
-								signal: controller.signal
-							}
-				);
+				const result = await apiRequest<{
+					session: SharedLocationSession | null;
+					watchEnded?: boolean;
+				}>(endpoint, {
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify({ watchId: currentWatch, active: true }),
+					signal: controller.signal
+				});
 				if (!stopped && !controller.signal.aborted) {
-					opened = result.session.isOwner || !!result.session.point;
+					if (result.watchEnded) watchId = null;
 					session = result.session;
 					error = '';
 				}
@@ -71,21 +87,23 @@
 		}
 		function visibilityChanged() {
 			if (document.hidden) {
-				request?.abort();
-				request = null;
-				session = null;
+				leave();
 			} else void refresh();
 		}
 		void refresh();
 		const poll = setInterval(refresh, 5000);
 		const clock = setInterval(() => (now = Date.now()), 1000);
 		document.addEventListener('visibilitychange', visibilityChanged);
+		window.addEventListener('pagehide', leave);
+		window.addEventListener('pageshow', refresh);
 		return () => {
 			stopped = true;
-			request?.abort();
+			leave();
 			clearInterval(poll);
 			clearInterval(clock);
 			document.removeEventListener('visibilitychange', visibilityChanged);
+			window.removeEventListener('pagehide', leave);
+			window.removeEventListener('pageshow', refresh);
 		};
 	}
 	$effect(startPolling);
@@ -99,7 +117,8 @@
 			<h1 class="user-title mt-3">{share.ownerName}'s location</h1>
 			<p class="user-copy mt-3">Sharing until {new Date(share.expiresAt).toLocaleString()}.</p>
 			{#if !share.isOwner}<p class="user-copy mt-2">
-					The sharer is notified of your first view during this sharing session.
+					The sharer is notified when you view, leave, or return to this page. Connection loss may
+					also be reported as stopped viewing.
 				</p>{/if}
 		</div>
 		{#if share.point}

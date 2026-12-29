@@ -117,6 +117,137 @@ test('shared location first views notify only the owner once per authorized view
 	}
 });
 
+test('location viewing tracks departures, returns, multiple tabs, timeout and stale request ordering', async ({
+	request,
+	playwright
+}) => {
+	test.setTimeout(90000);
+	const owner = await provision(),
+		viewer = await provision(),
+		second = await provision();
+	for (const person of [viewer, second]) approveSharingTrust(owner.profileId, person.profileId);
+	await login(request, owner);
+	const created = await request.post('/api/sharing', {
+		headers,
+		data: { ...sharingInput(viewer.id), recipientUserIds: [viewer.id, second.id] }
+	});
+	expect(created.status()).toBe(200);
+	const id = (await created.json()).session.id;
+	const endpoint = `/api/sharing/${id}/view`;
+	const recipient = await playwright.request.newContext({ baseURL: origin });
+	const other = await playwright.request.newContext({ baseURL: origin });
+	try {
+		expect(
+			(
+				await recipient.post(endpoint, {
+					headers,
+					data: { watchId: crypto.randomUUID(), active: true }
+				})
+			).status()
+		).toBe(401);
+		await login(recipient, viewer);
+		await login(other, second);
+		const notices = async () =>
+			(await (await request.get('/api/notifications')).json()).notifications.filter(
+				(row: { type: string }) =>
+					['location_viewed', 'location_view_stopped', 'location_view_returned'].includes(row.type)
+			);
+		const post = (watchId: string, active = true) =>
+			recipient.post(endpoint, { headers, data: { watchId, active } });
+		const first = crypto.randomUUID(),
+			anotherTab = crypto.randomUUID();
+		expect(
+			(await recipient.post(endpoint, { data: { watchId: first, active: true } })).status()
+		).toBe(403);
+		expect(
+			(
+				await recipient.post(endpoint, {
+					headers,
+					data: { watchId: first, active: true, viewerName: 'Forged' }
+				})
+			).status()
+		).toBe(422);
+		await request.post(endpoint, { headers, data: { watchId: crypto.randomUUID(), active: true } });
+		expect(await notices()).toEqual([]);
+		for (const response of await Promise.all(Array.from({ length: 4 }, () => post(first))))
+			expect(response.status()).toBe(200);
+		expect((await notices()).map((n: { type: string }) => n.type)).toEqual(['location_viewed']);
+		const initial = (await notices())[0];
+		await request.post(`/api/notifications/${initial.id}/read`, { headers, data: {} });
+		await post(anotherTab);
+		await post(first, false);
+		expect(await notices()).toHaveLength(1);
+		await post(anotherTab, false);
+		await post(anotherTab, false);
+		expect(
+			(await notices()).filter((n: { type: string }) => n.type === 'location_view_stopped')
+		).toHaveLength(1);
+		expect(await (await post(first)).json()).toMatchObject({ session: null, watchEnded: true });
+		expect(await notices()).toHaveLength(2);
+		const returning = crypto.randomUUID();
+		await post(returning);
+		await post(returning);
+		expect(
+			(await notices()).filter((n: { type: string }) => n.type === 'location_view_returned')
+		).toHaveLength(1);
+		expect(
+			(
+				await other.post(endpoint, { headers, data: { watchId: returning, active: false } })
+			).status()
+		).toBe(404);
+		expect(
+			(await notices()).find((n: { id: string }) => n.id === initial.id).readAt
+		).not.toBeNull();
+		const stale = database();
+		try {
+			stale
+				.prepare('UPDATE location_view SET started_at=?,last_seen_at=? WHERE id=?')
+				.run(Date.now() - 31000, Date.now() - 31000, returning);
+		} finally {
+			stale.close();
+		}
+		expect(
+			(await notices()).filter((n: { type: string }) => n.type === 'location_view_stopped')
+		).toHaveLength(2);
+		expect(await notices()).toHaveLength(4);
+		expect((await (await post(returning)).json()).watchEnded).toBe(true);
+		const cancelledBeforeOpen = crypto.randomUUID();
+		await post(cancelledBeforeOpen, false);
+		expect((await (await post(cancelledBeforeOpen)).json()).watchEnded).toBe(true);
+		expect(await notices()).toHaveLength(4);
+		const final = crypto.randomUUID();
+		await post(final);
+		expect(await notices()).toHaveLength(5);
+		expect(JSON.stringify(await notices())).not.toMatch(/latitude|longitude|actorUserId|watchId/);
+		const revoked = database();
+		try {
+			revoked
+				.prepare('UPDATE location_recipient SET revoked_at=? WHERE session_id=? AND user_id=?')
+				.run(Date.now(), id, viewer.id);
+			revoked
+				.prepare('UPDATE location_view SET started_at=?,last_seen_at=? WHERE id=?')
+				.run(Date.now() - 31000, Date.now() - 31000, final);
+		} finally {
+			revoked.close();
+		}
+		expect((await post(final)).status()).toBe(404);
+		expect(await notices()).toHaveLength(5);
+		expect(
+			(await (await recipient.get('/api/notifications')).json()).notifications.filter(
+				(n: { type: string }) => n.type.startsWith('location_view')
+			)
+		).toEqual([]);
+		expect(
+			(
+				await recipient.post(`/api/notifications/${initial.id}/read`, { headers, data: {} })
+			).status()
+		).toBe(404);
+	} finally {
+		await recipient.dispose();
+		await other.dispose();
+	}
+});
+
 test('24-hour sharing is bounded, retry-safe and can be stopped early', async ({ request }) => {
 	const owner = await provision(),
 		viewer = await provision();

@@ -27,11 +27,14 @@ export type LocationNotification = {
 
 export type LocationViewedNotification = {
 	id: string;
-	type: 'location_viewed';
 	sessionId: string;
 	viewerName: string;
 	createdAt: string;
 	readAt: string | null;
-};
+} & (
+	| { type: 'location_viewed' }
+	| { type: 'location_view_stopped' }
+	| { type: 'location_view_returned' }
+);
 
 export type AppNotification = SosNotification | LocationNotification | LocationViewedNotification;

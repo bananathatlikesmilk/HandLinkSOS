@@ -7,6 +7,11 @@ import { locationPoint, locationRecipient, locationSession, notification } from 
 import { requireUser } from './api.ts';
 import { activeSharingOwner, sharingCandidates } from './location-policy.ts';
 import { expireLocationSessions } from './location-expiry.ts';
+import {
+	expireLocationViewers,
+	recordLocationView,
+	type LocationViewInput
+} from './location-viewing.ts';
 import type { locationPointInput, locationStartInput } from './validation.ts';
 
 export function sharingTarget(id: string | undefined) {
@@ -131,15 +136,35 @@ export function getSharing(event: RequestEvent, id: string | undefined) {
 	return db.transaction(() => ({ session: serialize(sharingTarget(id), identity.id) }));
 }
 
-export function viewSharing(event: RequestEvent, id: string | undefined) {
+export function viewSharing(
+	event: RequestEvent,
+	id: string | undefined,
+	input?: LocationViewInput
+) {
 	requireUser(event);
 	expireLocationSessions(db);
+	expireLocationViewers(db);
 	return db.transaction(
 		(tx) => {
 			const { identity, ownProfile } = requireUser(event);
 			const row = sharingTarget(id);
 			// Reuse the full recipient, trust, owner and expiry checks before recording or exposing a point.
 			const session = serialize(row, identity.id);
+			if (input) {
+				if (!session.isOwner && (session.point || !input.active)) {
+					const accepted = recordLocationView(
+						tx,
+						row,
+						{
+							id: identity.id,
+							name: ownProfile ? `${ownProfile.firstName} ${ownProfile.lastName}` : identity.name
+						},
+						input
+					);
+					if (!accepted) return { session: null, watchEnded: true };
+				}
+				return { session };
+			}
 			if (!session.isOwner && session.point) {
 				const owner = activeSharingOwner(tx, row.ownerProfileId)!;
 				tx.insert(notification)

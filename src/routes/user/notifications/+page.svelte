@@ -219,6 +219,10 @@
 							{item.callerName} sent an SOS for you
 						{:else if item.type === 'location_viewed'}
 							{item.viewerName} viewed your shared location
+						{:else if item.type === 'location_view_stopped'}
+							{item.viewerName} stopped viewing your shared location
+						{:else if item.type === 'location_view_returned'}
+							{item.viewerName} viewed your shared location again
 						{:else if item.type === 'location_shared'}
 							{item.ownerName} shared their location with you
 						{:else if item.type === 'location_expiring'}
@@ -236,6 +240,14 @@
 				{:else if item.type === 'location_viewed'}
 					<p class="user-copy mt-2">
 						First view during this sharing session. This does not mean they are still watching.
+					</p>
+					<a class="btn mt-3 btn-outline" href={resolve('/user/sharing')}>Manage location sharing</a
+					>
+				{:else if item.type === 'location_view_stopped' || item.type === 'location_view_returned'}
+					<p class="user-copy mt-2">
+						{item.type === 'location_view_stopped'
+							? 'The viewer page closed, hid, or stopped checking in. This may also mean a lost connection.'
+							: 'The viewer page opened again. This records page activity, not proof of attention.'}
 					</p>
 					<a class="btn mt-3 btn-outline" href={resolve('/user/sharing')}>Manage location sharing</a
 					>

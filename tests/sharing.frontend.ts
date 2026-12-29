@@ -6,6 +6,7 @@ test('viewing shared location shows the owner a named notification without polli
 	page,
 	browser
 }) => {
+	test.setTimeout(90000);
 	const owner = await provision(),
 		viewer = await provision();
 	approveSharingTrust(owner.profileId, viewer.profileId);
@@ -24,7 +25,9 @@ test('viewing shared location shows the owner a named notification without polli
 			viewing.getByRole('heading', { name: "Casey Reyes's location", exact: true })
 		).toBeVisible();
 		await expect(
-			viewing.getByText('The sharer is notified of your first view during this sharing session.')
+			viewing.getByText('The sharer is notified when you view, leave, or return to this page.', {
+				exact: false
+			})
 		).toBeVisible();
 		await page.setViewportSize({ width: 390, height: 844 });
 		await page.goto('/user/notifications');
@@ -55,6 +58,57 @@ test('viewing shared location shows the owner a named notification without polli
 		).notifications.filter((notice: { type: string }) => notice.type === 'location_viewed');
 		expect(notices).toHaveLength(1);
 		expect(notices[0].readAt).not.toBeNull();
+		await viewing.goto('/user/sharing/current');
+		const stopped = page.getByRole('heading', {
+			name: 'Casey Reyes stopped viewing your shared location',
+			exact: true
+		});
+		await expect(stopped.first()).toBeVisible({ timeout: 12000 });
+		await viewing.goto(`/user/sharing/view?id=${id}`);
+		await expect(
+			page
+				.getByRole('heading', {
+					name: 'Casey Reyes viewed your shared location again',
+					exact: true
+				})
+				.first()
+		).toBeVisible({ timeout: 12000 });
+		const activityCount = async (type: string) =>
+			(await (await page.request.get('/api/notifications')).json()).notifications.filter(
+				(notice: { type: string }) => notice.type === type
+			).length;
+		const stopsBefore = await activityCount('location_view_stopped');
+		const returnsBefore = await activityCount('location_view_returned');
+		await viewing.evaluate(() => {
+			Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+			document.dispatchEvent(new Event('visibilitychange'));
+		});
+		await expect.poll(() => activityCount('location_view_stopped')).toBe(stopsBefore + 1);
+		await viewing.evaluate(() => {
+			Object.defineProperty(document, 'hidden', { configurable: true, get: () => false });
+			document.dispatchEvent(new Event('visibilitychange'));
+		});
+		await expect.poll(() => activityCount('location_view_returned')).toBe(returnsBefore + 1);
+		for (const theme of ['light', 'dark']) {
+			await page.evaluate(
+				(value) => document.documentElement.setAttribute('data-appearance', value),
+				theme
+			);
+			await page.screenshot({
+				path: test.info().outputPath(`location-view-activity-${theme}.png`),
+				fullPage: true,
+				animations: 'disabled'
+			});
+		}
+		const counts = async () =>
+			(await (await page.request.get('/api/notifications')).json()).notifications.length;
+		const before = await counts();
+		await viewing.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+		await viewing.waitForResponse(
+			(response) =>
+				response.url().endsWith(`/api/sharing/${id}/view`) && response.request().method() === 'POST'
+		);
+		expect(await counts()).toBe(before);
 	} finally {
 		await context.close();
 	}

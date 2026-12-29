@@ -176,6 +176,13 @@
       "when": 1798416000001,
       "tag": "0024_incident_media_capacity",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "6",
+      "when": 1798502400000,
+      "tag": "0025_location_view_presence",
+      "breakpoints": true
     }
   ]
 }

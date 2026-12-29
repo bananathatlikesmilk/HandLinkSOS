@@ -19,7 +19,9 @@ const types = [
 	'location_shared',
 	'location_expiring',
 	'location_expired',
-	'location_viewed'
+	'location_viewed',
+	'location_view_stopped',
+	'location_view_returned'
 ] as const;
 const maxAge = 15 * 60000;
 
