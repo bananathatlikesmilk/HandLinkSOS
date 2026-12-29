@@ -1,6 +1,6 @@
 # HandLink-SOS project context
 
-Last inspected: **29 December 2026, Asia/Manila**. Inspected baseline HEAD: `54499af` (`photo fix`). Shared-location departure/return notifications below are new local work; prior messaging, storage and attachment-picker changes are present in the inspected baseline. Earlier inspections used the commits recorded in the historical notes below. No new GitHub synchronization or production deployment was verified.
+Last inspected: **30 December 2026, Asia/Manila**. Inspected baseline HEAD: `6f3d243` (`viewing fix`). The notification fallback correction below is new local work; shared-location departure/return tracking is present in the inspected baseline. Earlier inspections used the commits recorded in the historical notes below. No new GitHub synchronization or production deployment was verified.
 
 ### Incident messages and recorded media
 
@@ -23,6 +23,8 @@ The service reuses current User identity, active owner, selected-recipient, trus
 The types participate in existing unread counts, owner-only read handling, notification refresh and the phone-push pipeline for opted-in registered devices. Lock-screen text stays generic, without viewer names or GPS. Existing device, account, age, read-state and active-share restrictions still apply. Background push is best effort; ending the share suppresses pending push delivery without deleting the historical in-app notice.
 
 **Migration and rollout:** Apply migrations through 0025_location_view_presence.sql before serving the updated code. Migration 0025 adds the durable viewer table and widens notification constraints, preserving every existing notification field, actor snapshot and dependent push-delivery row within the migration transaction with foreign keys enabled. Apply with the existing migration command/container startup process. An application rollback can retain the expanded schema; older servers/UI ignore the two unfamiliar notification types and do not implement presence. Do not narrow the type constraint or delete history as a routine rollback. No native APK change is introduced. Local verification and limitations are recorded in H083 of [CODEX_HISTORY.md](CODEX_HISTORY.md); earlier first-view behavior is recorded in H079.
+
+**Reported notification-label issue, 30 December 2026:** The user reported that returning to shared-location viewing showed timer ended instead of return/exit activity. Current local source already handles the three known viewer event types, but inspection confirmed its catch-all heading treated every unrecognized event as timer expiry. The Updates screen now reserves the expiry heading for location_expired, limits location-sharing status/link rendering to location_shared, and uses a neutral refresh/reopen message for unrecognized events. A browser fixture simulates a future server event to cover that concrete failure mechanism; the actual affected device/server response and loaded client version have not been inspected, so the precise production trigger remains unconfirmed. A stale loaded screen is a possibility, not an established diagnosis. Deploy/reload the updated screen before assessing the device symptom. Actual sharing expiry and access restrictions remain intact; this correction does not extend timers or authorize viewing expired shares.
 
 ### Database scaling discussion (proposed)
 

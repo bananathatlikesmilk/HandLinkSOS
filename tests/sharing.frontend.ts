@@ -2,6 +2,74 @@ import { expect, test } from '@playwright/test';
 import { database, headers, login, origin, provision } from './incident-fixture';
 import { approveSharingTrust, expireSharing, sharingInput } from './sharing-fixture';
 
+test('viewer activity and unfamiliar notifications never fall through to timer expiry', async ({
+	page
+}) => {
+	const owner = await provision();
+	await login(page.request, owner);
+	const createdAt = new Date().toISOString();
+	const sessionId = crypto.randomUUID();
+	const notifications = [
+		{
+			id: crypto.randomUUID(),
+			type: 'location_view_returned',
+			viewerName: 'Test Viewer',
+			sessionId,
+			createdAt,
+			readAt: createdAt
+		},
+		{
+			id: crypto.randomUUID(),
+			type: 'location_view_stopped',
+			viewerName: 'Test Viewer',
+			sessionId,
+			createdAt,
+			readAt: createdAt
+		},
+		// Simulate a newer server event that this loaded screen does not recognize.
+		{
+			id: crypto.randomUUID(),
+			type: 'future_location_event',
+			sessionId,
+			sessionStatus: 'expired',
+			createdAt,
+			readAt: createdAt
+		}
+	];
+	await page.route('**/api/notifications?*', (route) =>
+		route.fulfill({
+			json: {
+				notifications,
+				page: 1,
+				pageSize: 20,
+				total: notifications.length,
+				unreadCount: 0,
+				activeLocationWarning: null
+			}
+		})
+	);
+	await page.goto('/user/notifications');
+	await expect(
+		page.getByRole('heading', {
+			name: 'Test Viewer viewed your shared location again',
+			exact: true
+		})
+	).toBeVisible();
+	await expect(
+		page.getByRole('heading', {
+			name: 'Test Viewer stopped viewing your shared location',
+			exact: true
+		})
+	).toBeVisible();
+	const unknown = page
+		.locator('article')
+		.filter({ has: page.getByRole('heading', { name: 'Location-sharing update', exact: true }) });
+	await expect(unknown).toContainText('Refresh or reopen HandLink to view this update.');
+	await expect(page.locator('.notification-list')).not.toContainText('timer ended');
+	await expect(page.getByRole('heading', { name: /timer ended/i })).toHaveCount(0);
+	await expect(page.getByRole('link', { name: 'View location', exact: true })).toHaveCount(0);
+});
+
 test('viewing shared location shows the owner a named notification without polling duplicates', async ({
 	page,
 	browser
@@ -73,6 +141,7 @@ test('viewing shared location shows the owner a named notification without polli
 				})
 				.first()
 		).toBeVisible({ timeout: 12000 });
+		await expect(page.getByRole('heading', { name: /location timer ended/i })).toHaveCount(0);
 		const activityCount = async (type: string) =>
 			(await (await page.request.get('/api/notifications')).json()).notifications.filter(
 				(notice: { type: string }) => notice.type === type

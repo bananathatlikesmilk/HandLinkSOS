@@ -229,8 +229,10 @@
 							{item.isOwner
 								? 'Your location-sharing reminder'
 								: `${item.ownerName}'s location-sharing reminder`}
-						{:else}
+						{:else if item.type === 'location_expired'}
 							{item.ownerName}'s location timer ended
+						{:else}
+							Location-sharing update
 						{/if}
 					</h2>
 					{#if !item.readAt}<span class="badge badge-outline">Unread</span>{/if}
@@ -282,21 +284,25 @@
 							: 'Their location-sharing timer ended.'}
 						Location sharing has stopped. Timer expiry does not automatically send an SOS.
 					</p>
-				{:else if item.sessionStatus === 'active'}
-					<a
-						class="btn mt-3 btn-outline"
-						href={resolve(`/user/sharing/view?id=${encodeURIComponent(item.sessionId)}`)}
-					>
-						View location
-					</a>
+				{:else if item.type === 'location_shared'}
+					{#if item.sessionStatus === 'active'}
+						<a
+							class="btn mt-3 btn-outline"
+							href={resolve(`/user/sharing/view?id=${encodeURIComponent(item.sessionId)}`)}
+						>
+							View location
+						</a>
+					{:else}
+						<p class="user-copy mt-2">
+							{item.sessionStatus === 'expired'
+								? 'This location-sharing timer ended.'
+								: item.sessionStatus === 'cancelled'
+									? 'This location sharing was stopped.'
+									: 'This location sharing is no longer available.'}
+						</p>
+					{/if}
 				{:else}
-					<p class="user-copy mt-2">
-						{item.sessionStatus === 'expired'
-							? 'This location-sharing timer ended.'
-							: item.sessionStatus === 'cancelled'
-								? 'This location sharing was stopped.'
-								: 'This location sharing is no longer available.'}
-					</p>
+					<p class="user-copy mt-2">Refresh or reopen HandLink to view this update.</p>
 				{/if}
 				<p class="notification-date">
 					<time datetime={item.createdAt}>{new Date(item.createdAt).toLocaleString()}</time>
